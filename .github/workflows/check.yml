@@ -1,0 +1,237 @@
+name: Auto Check Exercises
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "_exe/**"
+      - "apt/**"
+      - "hgb/**"
+      - "nvn/**"
+      - "ttnq/**"
+      - "scripts/**"
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "_exe/**"
+      - "apt/**"
+      - "hgb/**"
+      - "nvn/**"
+      - "ttnq/**"
+      - "scripts/**"
+
+jobs:
+  check-exercises:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+          cache: "npm"
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🔍 Detect changed members
+        id: detect
+        run: |
+          CHANGED_MEMBERS=""
+          if [ "${{ github.event_name }}" == "push" ]; then
+            # Check changed files in commits
+            for commit in ${{ github.event.commits.*.id }}; do
+              FILES=$(git diff --name-only $commit^..$commit 2>/dev/null || git diff --name-only HEAD~1 HEAD)
+              for file in $FILES; do
+                if [[ $file =~ ^(apt|hgb|nvn|ttnq)/ ]]; then
+                  MEMBER=$(echo $file | cut -d'/' -f1)
+                  if [[ ! " $CHANGED_MEMBERS " =~ " $MEMBER " ]]; then
+                    CHANGED_MEMBERS="$CHANGED_MEMBERS $MEMBER"
+                  fi
+                fi
+              done
+            done
+          elif [ "${{ github.event_name }}" == "pull_request" ]; then
+            # Check changed files in PR
+            FILES=$(git diff --name-only ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} 2>/dev/null || git diff --name-only origin/${{ github.event.pull_request.base.ref }} HEAD)
+            for file in $FILES; do
+              if [[ $file =~ ^(apt|hgb|nvn|ttnq)/ ]]; then
+                MEMBER=$(echo $file | cut -d'/' -f1)
+                if [[ ! " $CHANGED_MEMBERS " =~ " $MEMBER " ]]; then
+                  CHANGED_MEMBERS="$CHANGED_MEMBERS $MEMBER"
+                fi
+              fi
+            done
+          fi
+          
+          # Remove leading space and set output
+          CHANGED_MEMBERS=$(echo $CHANGED_MEMBERS | xargs)
+          if [ -n "$CHANGED_MEMBERS" ]; then
+            echo "members=$CHANGED_MEMBERS" >> $GITHUB_OUTPUT
+            echo "✅ Detected changed members: $CHANGED_MEMBERS"
+          else
+            echo "members=all" >> $GITHUB_OUTPUT
+            echo "ℹ️  No specific members detected, checking all"
+          fi
+
+      - name: 🔍 Run exercise checks
+        id: check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHECK_MEMBER: ${{ steps.detect.outputs.members }}
+        run: npm run check
+        continue-on-error: true
+
+      - name: 📊 Check results
+        run: |
+          if [ -f test-results.json ]; then
+            echo "✅ Test results saved"
+            cat test-results.json
+          else
+            echo "⚠️ No test results file found"
+          fi
+
+      - name: 💬 Comment PR with results
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            let comment = '## 🔍 Kết quả kiểm tra bài tập\n\n';
+
+            try {
+              if (fs.existsSync('test-results.json')) {
+                const results = JSON.parse(fs.readFileSync('test-results.json', 'utf8'));
+                
+                // Group by member
+                const byMember = {};
+                results.forEach(r => {
+                  if (!byMember[r.member]) {
+                    byMember[r.member] = [];
+                  }
+                  byMember[r.member].push(r);
+                });
+                
+                Object.keys(byMember).forEach(member => {
+                  comment += `### 👤 ${member.toUpperCase()}\n\n`;
+                  byMember[member].forEach(result => {
+                    const statusIcon = {
+                      'passed': '✅',
+                      'failed': '❌',
+                      'skipped': '⏭️',
+                      'warning': '⚠️'
+                    };
+                    const statusText = {
+                      'passed': 'PASS',
+                      'failed': 'FAIL',
+                      'skipped': 'SKIPPED',
+                      'warning': 'WARNING'
+                    };
+                    
+                    comment += `**${result.exercise}**: ${statusIcon[result.status] || '❓'} ${statusText[result.status] || result.status}\n`;
+                    
+                    if (result.staticCheck && result.staticCheck.endpoints) {
+                      result.staticCheck.endpoints.forEach(ep => {
+                        const icon = ep.found ? '✅' : '❌';
+                        comment += `- ${icon} ${ep.endpoint}\n`;
+                      });
+                    }
+                    
+                    // Dynamic test results
+                    if (result.dynamicTests && result.dynamicTests.length > 0) {
+                      result.dynamicTests.forEach(test => {
+                        if (test.endpoint) {
+                          const icon = test.success ? '✅' : '❌';
+                          const statusCode = test.statusCode ? ` [${test.statusCode}]` : '';
+                          comment += `- ${icon} Test ${test.endpoint}${statusCode}\n`;
+                        }
+                      });
+                    }
+                    
+                    // AI evaluation if available
+                    if (result.aiEvaluation) {
+                      const eval = result.aiEvaluation;
+                      comment += `\n🤖 **AI Đánh giá:**\n`;
+                      comment += `- 📊 Điểm: ${eval.score}/100\n`;
+                      comment += `- 💬 ${eval.feedback.substring(0, 300)}${eval.feedback.length > 300 ? '...' : ''}\n`;
+                      if (eval.strengths && eval.strengths.length > 0) {
+                        comment += `\n✅ **Điểm mạnh:**\n`;
+                        eval.strengths.forEach(strength => {
+                          comment += `- ${strength}\n`;
+                        });
+                      }
+                      if (eval.weaknesses && eval.weaknesses.length > 0) {
+                        comment += `\n❌ **Điểm yếu:**\n`;
+                        eval.weaknesses.forEach(weakness => {
+                          comment += `- ${weakness}\n`;
+                        });
+                      }
+                    }
+                    
+                    if (result.reason) {
+                      comment += `  - 📝 ${result.reason}\n`;
+                    }
+                    
+                    comment += '\n';
+                  });
+                });
+                
+                // Summary
+                const passed = results.filter(r => r.status === 'passed').length;
+                const failed = results.filter(r => r.status === 'failed').length;
+                const skipped = results.filter(r => r.status === 'skipped').length;
+                const warning = results.filter(r => r.status === 'warning').length;
+                
+                comment += `### 📈 Tổng kết\n\n`;
+                comment += `- ✅ Passed: ${passed}\n`;
+                comment += `- ❌ Failed: ${failed}\n`;
+                if (skipped > 0) comment += `- ⏭️ Skipped: ${skipped}\n`;
+                if (warning > 0) comment += `- ⚠️ Warning: ${warning}\n`;
+                
+              } else {
+                comment += '⚠️ Không tìm thấy file kết quả kiểm tra.\n';
+              }
+            } catch (error) {
+              comment += `❌ Lỗi khi đọc kết quả: ${error.message}\n`;
+            }
+
+            // Find existing comment
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(comment => 
+              comment.user.type === 'Bot' && 
+              comment.body.includes('Kết quả kiểm tra bài tập')
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: comment
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: comment
+              });
+            }
+
+      - name: ❌ Fail job if checks failed
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "❌ Một số bài kiểm tra đã thất bại!"
+          exit 1

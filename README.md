@@ -38,6 +38,47 @@ npm run ttnq
 - Mỗi server chạy trên port riêng để tránh xung đột
 - Code bài tập của mỗi người nằm trong file `index.js` của folder tương ứng
 
+### Cấu hình Environment Variables
+
+Tạo file `.env` trong root directory (copy từ `.env.example`):
+
+```bash
+cp .env.example .env
+```
+
+Sau đó chỉnh sửa file `.env` với các API keys của bạn:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key_here
+TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
+TELEGRAM_CHAT_ID=your_telegram_chat_id_here
+```
+
+**Lưu ý:** File `.env` đã được ignore trong `.gitignore` để bảo mật API keys.
+
+### Kiểm tra bài tập
+
+Để kiểm tra bài tập của từng thành viên:
+
+1. Kiểm tra tất cả members:
+```sh
+npm run check
+```
+
+2. Kiểm tra chỉ một member cụ thể:
+```sh
+npm run check:apt    # Chỉ check apt
+npm run check:hgb    # Chỉ check hgb
+npm run check:nvn    # Chỉ check nvn
+npm run check:ttnq   # Chỉ check ttnq
+```
+
+3. Hoặc sử dụng environment variable:
+```sh
+CHECK_MEMBER=apt npm run check      # Chỉ check apt
+CHECK_MEMBER=apt,hgb npm run check  # Check apt và hgb
+```
+
 
 ### Offer
 - Mỗi người sử dụng 1 nhánh riêng cho mình để push 
