@@ -6,10 +6,6 @@
   "main": "index.js",
   "scripts": {
     "check": "node scripts/index.js",
-    "check:apt": "CHECK_MEMBER=apt node scripts/index.js",
-    "check:hgb": "CHECK_MEMBER=hgb node scripts/index.js",
-    "check:nvn": "CHECK_MEMBER=nvn node scripts/index.js",
-    "check:ttnq": "CHECK_MEMBER=ttnq node scripts/index.js",
     "apt": "nodemon apt/index.js",
     "hgb": "nodemon hgb/index.js",
     "nvn": "nodemon nvn/index.js",
