@@ -1,0 +1,21 @@
+{
+  "name": "team-node",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Giao nhiệm vụ cho team ",
+  "main": "index.js",
+  "scripts": {
+    "apt": "nodemon apt/index.js",
+    "hgb": "nodemon hgb/index.js",
+    "nvn": "nodemon nvn/index.js",
+    "ttnq": "nodemon ttnq/index.js"
+  },
+  "author": "APT3233",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.11"
+  }
+}
